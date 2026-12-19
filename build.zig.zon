@@ -4,7 +4,8 @@
     .fingerprint = 0x7fea0c1008e18ba8,
     .dependencies = .{
         .vgame = .{
-            .path = "../zigvectorgames",
+            .url = "git+https://github.com/rseward/zigvectorgames#0bb5044668911a05cc82be3a5c1f6b2dff9e1504",
+            .hash = "vgame-0.1.0-6WPbDOgVBgDd7T2h00Q5T14YH2Duz0hYkBi36dXLxWig",
         },
     },
     .paths = .{""},
