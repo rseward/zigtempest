@@ -1,0 +1,11 @@
+.{
+    .name = .zigtempest,
+    .version = "0.1.0",
+    .fingerprint = 0x7fea0c1008e18ba8,
+    .dependencies = .{
+        .vgame = .{
+            .path = "../zigvectorgames",
+        },
+    },
+    .paths = .{""},
+}
