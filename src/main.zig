@@ -11,6 +11,22 @@
 // Everything is defined in 3D and projected to vgame's 2D design space each
 // frame (proj.zig). Webs (shapes/colors) live in webs.zig; high-score
 // persistence in hiscores.zig.
+//
+// Controls:
+//   LEFT / RIGHT       step Claw lane (snappy auto-repeat)
+//   SPACE              fire (hold to autofire)
+//   Z                  Superzapper
+//   P                  pause / help
+//   ENTER              start / confirm
+//   MOUSE X            spinner (rotate Claw); L-click fire, R-click Superzapper
+//   F / ESC            fullscreen / quit (vgame platform bindings)
+//
+// Gamepad:
+//   left stick / D-PAD   rotate Claw
+//   A                    fire
+//   B                    Superzapper
+//   BACK                 pause / help
+//   START                start / confirm
 
 const std = @import("std");
 const vgame = @import("vgame");
@@ -1324,12 +1340,32 @@ fn drawOverlays(g: *const Game, ctx: *const vgame.RenderContext) void {
         .paused => {
             vgame.drawOverlay(fs, .{
                 .title = "PAUSED",
+                .font_size = 24,
+                .line_spacing = 8,
+                .padding = 30,
+                .panel_width = 600,
                 .lines = &.{
-                    "P / BACK  resume",
                     "",
-                    "MOUSE / STICK / ARROWS  rotate Claw",
-                    "SPACE / A  fire",
-                    "Z / B  Superzapper",
+                    "KEYBOARD",
+                    "LEFT / RIGHT     rotate Claw",
+                    "SPACE            fire",
+                    "Z                Superzapper",
+                    "P                pause / resume",
+                    "ENTER            start / confirm",
+                    "",
+                    "MOUSE",
+                    "move             spinner (rotate)",
+                    "left click       fire",
+                    "right click      Superzapper",
+                    "",
+                    "GAMEPAD",
+                    "stick / D-pad    rotate Claw",
+                    "A                fire",
+                    "B                Superzapper",
+                    "BACK             pause / resume",
+                    "START            start / confirm",
+                    "",
+                    "F  fullscreen     ESC  quit",
                 },
             });
         },
