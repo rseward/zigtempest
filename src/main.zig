@@ -42,7 +42,7 @@ const harness_mod = @import("harness.zig");
 const inject_key_mod = @import("inject_key.zig");
 
 // ── Actions (keyboard + gamepad) ────────────────────────────────────
-const Action = enum { rotate_left, rotate_right, fire, superzapper, pause, start };
+const Action = enum { rotate_left, rotate_right, fire, superzapper, pause, start, help };
 const action_count = @typeInfo(Action).@"enum".fields.len;
 
 const BINDINGS = vgame.InputBindings{
@@ -53,6 +53,7 @@ const BINDINGS = vgame.InputBindings{
         .{ .key = .z },
         .{ .key = .p },
         .{ .key = .enter },
+        .{ .key = .h },
     },
     .gamepad = &.{
         .{ .button = .left_face_left },
@@ -61,6 +62,7 @@ const BINDINGS = vgame.InputBindings{
         .{ .button = .right_face_right },
         .{ .button = .middle_left },
         .{ .button = .middle_right },
+        null,
     },
 };
 
@@ -1542,7 +1544,7 @@ fn mainImpl(use_harness: bool) !void {
                 }
             },
             .playing, .warp => {
-                if (input.isPressed(@intFromEnum(Action.pause))) {
+                if (input.isPressed(@intFromEnum(Action.pause)) or input.isPressed(@intFromEnum(Action.help))) {
                     g.paused_from = g.state;
                     g.state = .paused;
                 } else if (g.state == .warp) {
@@ -1553,7 +1555,7 @@ fn mainImpl(use_harness: bool) !void {
                 g.particles.update(dt, HUGE_FIELD);
             },
             .paused => {
-                if (input.isPressed(@intFromEnum(Action.pause))) g.state = g.paused_from;
+                if (input.isPressed(@intFromEnum(Action.pause)) or input.isPressed(@intFromEnum(Action.help))) g.state = g.paused_from;
             },
             .game_over => {
                 if (input.isPressed(@intFromEnum(Action.start))) g.state = .attract;
