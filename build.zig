@@ -29,11 +29,17 @@ pub fn build(b: *std.Build) void {
         }),
     });
     exe.linkLibrary(raylib_artifact);
+    exe.linkSystemLibrary("Xtst"); // harness inject-key (XTEST)
     exe.root_module.addImport("vgame", vgame);
 
     const run_cmd = b.addRunArtifact(exe);
     const run_step = b.step("run", "Run ZigTempest");
     run_step.dependOn(&run_cmd.step);
+
+    const unit_tests = b.addTest(.{ .root_module = exe.root_module });
+    unit_tests.linkLibrary(raylib_artifact);
+    const test_step = b.step("test", "Run unit tests");
+    test_step.dependOn(&b.addRunArtifact(unit_tests).step);
 
     b.installArtifact(exe);
 }

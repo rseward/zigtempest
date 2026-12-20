@@ -21,6 +21,9 @@ const rlm = rl.math;
 const webs_mod = @import("webs.zig");
 const hiscores_mod = @import("hiscores.zig");
 const proj = @import("proj.zig");
+const testing = std.testing;
+const harness_mod = @import("harness.zig");
+const inject_key_mod = @import("inject_key.zig");
 
 // ── Actions (keyboard + gamepad) ────────────────────────────────────
 const Action = enum { rotate_left, rotate_right, fire, superzapper, pause, start };
@@ -356,7 +359,25 @@ fn normalizeLaneF(g: *const Game, f_in: f32) f32 {
 
 fn laneIndex(g: *const Game, f_in: f32) usize {
     const f = normalizeLaneF(g, f_in);
-    return @intFromFloat(@round(f));
+    // Closed ring: lane n is lane 0, and @round can reach n from f < n.
+    return @as(usize, @intFromFloat(@round(f))) % g.lane_count;
+}
+
+test "laneIndex wraps closed-ring lane n to 0" {
+    // laneIndex only reads lane_count and web.closed; the rest stays undefined.
+    var g: Game = .{
+        .allocator = undefined,
+        .rand = undefined,
+        .particles = undefined,
+        .hs = undefined,
+    };
+    g.web.closed = true;
+    g.lane_count = 16;
+    // Pre-fix, @round(15.7) = 16 indexed verts[16] out of bounds.
+    try testing.expectEqual(@as(usize, 0), laneIndex(&g, 15.7));
+    try testing.expectEqual(@as(usize, 0), laneIndex(&g, -0.3)); // @mod keeps f in [0, n)
+    try testing.expectEqual(@as(usize, 15), laneIndex(&g, 15.4));
+    try testing.expectEqual(@as(usize, 3), laneIndex(&g, 3.2));
 }
 
 /// Shortest signed step from `from` toward `to` on the lane ring (+1/-1/0).
@@ -1365,15 +1386,35 @@ fn renderScene(g: *Game, ctx: *vgame.RenderContext) void {
 const HUGE_FIELD = Vector2{ .x = 1_000_000, .y = 1_000_000 };
 
 pub fn main() void {
-    mainImpl() catch |err| {
+    const args = std.process.argsAlloc(std.heap.page_allocator) catch &[_][:0]const u8{};
+    defer std.heap.page_allocator.free(args);
+    if (args.len > 1 and std.mem.eql(u8, args[1], "inject-key")) {
+        inject_key_mod.run(args[2..]) catch |err| {
+            std.log.err("inject-key: {}", .{err});
+            std.process.exit(1);
+        };
+        return;
+    }
+    var use_harness = std.posix.getenv("ZIGTEMPEST_HARNESS") != null;
+    for (args[1..]) |a| {
+        if (std.mem.eql(u8, a, "--harness")) use_harness = true;
+    }
+    mainImpl(use_harness) catch |err| {
         std.log.err("game error: {}", .{err});
     };
 }
 
-fn mainImpl() !void {
+fn mainImpl(use_harness: bool) !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
     const allocator = gpa.allocator();
     defer _ = gpa.deinit();
+
+    var harness: ?harness_mod.Harness = null;
+    if (use_harness) {
+        harness = try harness_mod.Harness.init(
+            std.posix.getenv("ZIGTEMPEST_HARNESS_DIR") orelse "/tmp/zigtempest-harness",
+        );
+    }
 
     var app = try vgame.App.init(allocator, .{
         .title = "ZigTempest",
@@ -1391,7 +1432,12 @@ fn mainImpl() !void {
         std.log.warn("Audio init failed (game will be silent): {}", .{err});
     };
 
-    var prng = std.Random.Xoshiro256.init(@bitCast(std.time.timestamp()));
+    // Harness runs are deterministic by default (reproducible playtests).
+    const seed: u64 = if (harness != null)
+        std.fmt.parseInt(u64, std.posix.getenv("ZIGTEMPEST_SEED") orelse "7E4D15", 16) catch 0x7E4D15
+    else
+        @bitCast(std.time.timestamp());
+    var prng = std.Random.Xoshiro256.init(seed);
 
     var hs = hiscores_mod.Table.load(allocator, "hiscores.txt");
 
@@ -1411,7 +1457,9 @@ fn mainImpl() !void {
     // a screenshot of the rendered scene, then exit. For visual verification on
     // a headless display (e.g. Xvfb) without synthetic input.
     const shot_path = std.posix.getenv("ZIGTEMPEST_SHOT");
-    if (std.posix.getenv("ZIGTEMPEST_START_LEVEL")) |lv_str| {
+    var start_level = std.posix.getenv("ZIGTEMPEST_START_LEVEL");
+    if (start_level == null and harness != null) start_level = "1";
+    if (start_level) |lv_str| {
         const lv = std.fmt.parseInt(usize, lv_str, 10) catch 1;
         g.score = (lv - 1) * 1000;
         g.lives = START_LIVES;
@@ -1421,8 +1469,14 @@ fn mainImpl() !void {
     }
     var shot_done = false;
 
+    if (harness) |*h| h.ready();
+
     while (app.frame()) {
-        const dt = app.delta;
+        if (harness) |*h| {
+            h.poll();
+            if (h.quit) break;
+        }
+        const dt = if (harness) |*h| h.delta(app.delta) else app.delta;
         g.time += dt;
         if (shot_path != null and g.time >= 2.5 and !shot_done) {
             rl.takeScreenshot(shot_path.?);
@@ -1486,8 +1540,23 @@ fn mainImpl() !void {
             },
         }
 
-        var ctx = app.beginRender();
-        defer ctx.end();
-        renderScene(&g, &ctx);
+        {
+            var ctx = app.beginRender();
+            defer ctx.end();
+            renderScene(&g, &ctx);
+        }
+        // Snapshot after ctx.end() so the glow composite is on the framebuffer.
+        // exportImage (not takeScreenshot): raylib joins its cwd onto the
+        // filename, which breaks absolute paths from the harness.
+        if (harness) |*h| {
+            if (h.takePendingSnapshot()) |p| {
+                var zbuf: [std.fs.max_path_bytes:0]u8 = undefined;
+                const z = std.fmt.bufPrintZ(&zbuf, "{s}", .{p}) catch continue;
+                if (rl.loadImageFromScreen()) |img| {
+                    defer img.unload();
+                    _ = rl.exportImage(img, z);
+                } else |_| {}
+            }
+        }
     }
 }

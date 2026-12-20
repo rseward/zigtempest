@@ -4,3 +4,7 @@ zig-global-cache/
 zig-pkg/
 *.o
 *~
+
+# agentic playtest harness byproducts
+hiscores.txt
+*.png
